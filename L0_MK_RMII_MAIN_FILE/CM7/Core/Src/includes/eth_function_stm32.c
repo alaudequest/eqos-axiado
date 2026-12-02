@@ -29,6 +29,7 @@
 #include "../../../../0_test_cases/MTL_RXQ0_OVERFLOW.c"
 #include "../../../../0_test_cases/DMA_CH0_PKT_TXRX.c"
 #include "../../../../0_test_cases/MAC_VIR_QINQ.c"
+#include "../../../../0_test_cases/TIMESTAMP_PTP_OFFLOAD.c"
 
 /* Tests in this build: one line each (ID of eth_config_test_case.h, name for the banner, entry) */
 static const struct {
@@ -56,6 +57,7 @@ static const struct {
 	{TEST_MTL_RXQ0_OVERFLOW,        "MTL_RXQ0_OVERFLOW",        eth_test_mtl_rxq0_overflow},
 	{TEST_DMA_CH0_PKT_TXRX,         "DMA_CH0_PKT_TXRX",         eth_test_dma_ch0_pkt_txrx},
 	{TEST_MAC_VIR_QINQ,             "MAC_VIR_QINQ",             eth_test_mac_vir_qinq},
+	{TEST_TIMESTAMP_PTP_OFFLOAD,    "TIMESTAMP_PTP_OFFLOAD",    eth_test_ptp_offload},
 };
 
 /**

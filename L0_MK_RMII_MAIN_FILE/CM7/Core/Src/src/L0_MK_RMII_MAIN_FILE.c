@@ -22,8 +22,9 @@
  * 30: TEST_MTL_RXQ0_OVERFLOW        - MTL_RxQ0 overflow, recovery
  * 31: TEST_DMA_CH0_PKT_TXRX         - B0-style eth_egress_packet*() / eth_ingress_packet() on CH0
  * 48: TEST_MAC_VIR_QINQ             - MAC_VLAN_Incl / MAC_Inner_VLAN_Incl QinQ, TX context VT / IVT / IVTIR, cases A-E
+ * 49: TEST_TIMESTAMP_PTP_OFFLOAD    - MAC_PTO_Control PTP offload (Table 8-11), cases B2, B1, A1, B3
  */
-int eth_run_test_ops = TEST_MAC_TXFC_PAUSE_TIMESTAMP;
+int eth_run_test_ops = TEST_TIMESTAMP_PTP_OFFLOAD;
 
 /* Called by main() after the board init, and again on each USER button press */
 int do_test(void)
