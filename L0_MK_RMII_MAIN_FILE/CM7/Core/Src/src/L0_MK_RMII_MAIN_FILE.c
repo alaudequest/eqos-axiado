@@ -23,8 +23,9 @@
  * 31: TEST_DMA_CH0_PKT_TXRX         - B0-style eth_egress_packet*() / eth_ingress_packet() on CH0
  * 48: TEST_MAC_VIR_QINQ             - MAC_VLAN_Incl / MAC_Inner_VLAN_Incl QinQ, TX context VT / IVT / IVTIR, cases A-E
  * 49: TEST_TIMESTAMP_PTP_OFFLOAD    - MAC_PTO_Control PTP offload (Table 8-11), cases B2, B1, A1, B3
+ * 50: TEST_TIMESTAMP_CORRECTION     - System time coarse (TSUPDT) / fine (Addend) correction, 9 cases
  */
-int eth_run_test_ops = TEST_TIMESTAMP_PTP_OFFLOAD;
+int eth_run_test_ops = 50;
 
 /* Called by main() after the board init, and again on each USER button press */
 int do_test(void)

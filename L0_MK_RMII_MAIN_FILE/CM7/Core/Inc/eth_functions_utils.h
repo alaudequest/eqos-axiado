@@ -260,6 +260,12 @@ int eth_test_dma_ch0_pkt_txrx(struct eqos_dev *eth, struct eqos_desc *tx_desc,
 int eth_test_ptp_offload(struct eqos_dev *eth, struct eqos_desc *tx_desc,
                          struct eqos_desc *rx_desc,
                          uint8_t rx_buf[][EQOS_BUF_SIZE]);
+/* System time correction test (ID 50): TSINIT, coarse add/subtract (TSUPDT), fine Addend
+ * rate change, databook 18.12.3 fine correction with target time, coarse update rate.
+ * No packets. Returns failure count, -1 on setup error. */
+int eth_test_ts_correction(struct eqos_dev *eth, struct eqos_desc *tx_desc,
+                           struct eqos_desc *rx_desc,
+                           uint8_t rx_buf[][EQOS_BUF_SIZE]);
 
 /* 64-bit hash table index of a MAC address: CRC-32 (Ethernet polynomial) of
  * the 6 address bytes, then the upper 6 bits of the bit-reversed CRC.

@@ -443,7 +443,7 @@ static bool pto_case_b1_periodic_sync(void)
     printf("\r\n--- Case 2/4 B1: manager, ASYNCEN=1, LSI=0 (1 s), 3.5 s: expect 3..4 Sync ---\r\n");
     const uint64_t t_start_ns = pto_now_ns();       /* before periodic Sync starts */
     const bool mode_ok = pto_set_mode(PTO_TSC_MANAGER, PTO_CTL_ASYNCEN, PTO_LMI_LSI(0));
-    const uint32_t txdesc_before = pto_cur_txdesc();
+    const uint32_t txdesc_before = AX_BASE_READ_REG32(EQOS_DMA_BASE, PTO_DMA_CH0_CUR_TXDESC);
     const unsigned int msg_count = pto_collect(PTO_MSG_SYNC, false, t_start_ns, PTO_B1_WINDOW_NS,
                                                origin_ns, &all_ok);
     bool pass = mode_ok && msg_count >= 3U && msg_count <= 4U && all_ok &&
@@ -473,7 +473,7 @@ static bool pto_case_a1_delay_req(const uint8_t *src_mac)
     const uint64_t t_start_ns = pto_now_ns();       /* before the Sync that triggers Delay_Req */
     const bool tx_ok = eth_egress_packet(0, pto_tx_frame, (int)PTO_EVENT_MSG_LEN) ==
                        (int)PTO_EVENT_MSG_LEN;
-    const uint32_t txdesc_before = pto_cur_txdesc();
+    const uint32_t txdesc_before = AX_BASE_READ_REG32(EQOS_DMA_BASE, PTO_DMA_CH0_CUR_TXDESC);
     const unsigned int msg_count = pto_collect(PTO_MSG_DELAY_REQ, true, t_start_ns,
                                                PTO_RX_WINDOW_NS, origin_ns, &all_ok);
 

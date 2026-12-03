@@ -50,6 +50,7 @@
 #define TEST_IXIA_RX_IP_FRAG          47  /* IxTest8m_IpFrag */
 #define TEST_MAC_VIR_QINQ             48  /* MAC_VLAN_Incl / MAC_Inner_VLAN_Incl QinQ, MAC loopback */
 #define TEST_TIMESTAMP_PTP_OFFLOAD    49  /* MAC_PTO_Control PTP offload, MAC loopback */
+#define TEST_TIMESTAMP_CORRECTION     50  /* System time coarse (TSUPDT) / fine (Addend) correction */
 
 /* Ixia cases: real link (PHY auto-negotiation, LM=0), run from main.c.
  * IDs 34..47 run once after USER; 32/33 run until reset. */
