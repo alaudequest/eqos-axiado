@@ -41,7 +41,80 @@
 #define CSUM_RDES1_IPV4         (1u << 4)    /* IPv4 header present */
 #define CSUM_RDES1_IPCE         (1u << 7)    /* IP payload error */
 
+/* Debug: keep status and first bytes of packets CSUM_DBG_FIRST .. +CSUM_DBG_COUNT-1
+ * (2000 = last IPv4 header error, 2001 = first UDP error, 2002 = next UDP error),
+ * printed after the receive window (no printf inside the window). */
+#define CSUM_DBG_FIRST          2000U
+#define CSUM_DBG_COUNT          3U
+#define CSUM_DBG_BYTES          64U
+
 static uint8_t csum_rx_frame[EQOS_BUF_SIZE];
+static uint8_t csum_dbg_bytes[CSUM_DBG_COUNT][CSUM_DBG_BYTES];
+static uint32_t csum_dbg_len[CSUM_DBG_COUNT];
+static uint32_t csum_dbg_rdes[CSUM_DBG_COUNT][4];      /* LD RDES0..3 */
+static uint32_t csum_dbg_desc[CSUM_DBG_COUNT][2];      /* desc_used, desc_dropped */
+static bool csum_dbg_seen[CSUM_DBG_COUNT];
+
+/* Keep packet number pkt_no (1 = first received) when it is in the debug range. */
+static void csum_dbg_capture(uint32_t pkt_no, int len)
+{
+    const struct eth_rx_frame *rxf = eth_pkt_last_rx(0);
+    const uint32_t i = pkt_no - CSUM_DBG_FIRST;
+
+    if (pkt_no < CSUM_DBG_FIRST || i >= CSUM_DBG_COUNT)
+        return;
+    csum_dbg_seen[i] = true;
+    csum_dbg_len[i] = (uint32_t)len;
+    csum_dbg_rdes[i][0] = rxf->rdes0;
+    csum_dbg_rdes[i][1] = rxf->rdes1;
+    csum_dbg_rdes[i][2] = rxf->rdes2;
+    csum_dbg_rdes[i][3] = rxf->rdes3;
+    csum_dbg_desc[i][0] = rxf->desc_used;
+    csum_dbg_desc[i][1] = rxf->desc_dropped;
+    memcpy(csum_dbg_bytes[i], csum_rx_frame,
+           (uint32_t)len < CSUM_DBG_BYTES ? (uint32_t)len : CSUM_DBG_BYTES);
+}
+
+/* Print the kept packets: descriptor status decoded, header fields, hex dump.
+ * Offsets assume no VLAN tag and IPv4 IHL = 5 (both printed to confirm). */
+static void csum_dbg_print(void)
+{
+    for (uint32_t i = 0U; i < CSUM_DBG_COUNT; ++i) {
+        const uint8_t *f = csum_dbg_bytes[i];
+        const uint32_t r1 = csum_dbg_rdes[i][1];
+        const uint32_t r3 = csum_dbg_rdes[i][3];
+
+        printf("\r\n--- Debug packet %lu ---\r\n", (unsigned long)(CSUM_DBG_FIRST + i));
+        if (!csum_dbg_seen[i]) {
+            printf("  not received\r\n");
+            continue;
+        }
+        printf("  len %lu, desc used %lu, dropped %lu\r\n", (unsigned long)csum_dbg_len[i],
+               (unsigned long)csum_dbg_desc[i][0], (unsigned long)csum_dbg_desc[i][1]);
+        printf("  RDES0 0x%08lX RDES1 0x%08lX RDES2 0x%08lX RDES3 0x%08lX\r\n",
+               (unsigned long)csum_dbg_rdes[i][0], (unsigned long)r1,
+               (unsigned long)csum_dbg_rdes[i][2], (unsigned long)r3);
+        printf("  RDES1: PT %lu IPHE %lu IPV4 %lu IPV6 %lu IPCB %lu IPCE %lu\r\n",
+               (unsigned long)(r1 & CSUM_RDES1_PT_MASK), (unsigned long)((r1 >> 3) & 1U),
+               (unsigned long)((r1 >> 4) & 1U), (unsigned long)((r1 >> 5) & 1U),
+               (unsigned long)((r1 >> 6) & 1U), (unsigned long)((r1 >> 7) & 1U));
+        printf("  RDES3: RS0V %lu RS1V %lu RS2V %lu LD %lu FD %lu ES %lu PL %lu\r\n",
+               (unsigned long)((r3 >> 25) & 1U), (unsigned long)((r3 >> 26) & 1U),
+               (unsigned long)((r3 >> 27) & 1U), (unsigned long)((r3 >> 28) & 1U),
+               (unsigned long)((r3 >> 29) & 1U), (unsigned long)((r3 >> 15) & 1U),
+               (unsigned long)(r3 & 0x7FFFU));
+        printf("  EtherType 0x%02X%02X, IP ver/IHL 0x%02X, IP len %u, IP ID 0x%02X%02X, "
+               "proto 0x%02X, IP csum 0x%02X%02X\r\n", f[12], f[13], f[14],
+               ((unsigned)f[16] << 8) | f[17], f[18], f[19], f[23], f[24], f[25]);
+        printf("  L4 ports %u -> %u, UDP len / TCP seq hi 0x%02X%02X, UDP csum 0x%02X%02X, "
+               "TCP csum 0x%02X%02X\r\n", ((unsigned)f[34] << 8) | f[35],
+               ((unsigned)f[36] << 8) | f[37], f[38], f[39], f[40], f[41], f[50], f[51]);
+        printf("  bytes 0..%u:", (unsigned)(CSUM_DBG_BYTES - 1U));
+        for (uint32_t b = 0U; b < CSUM_DBG_BYTES; ++b)
+            printf("%s%02X", (b % 16U) == 0U ? "\r\n    " : " ", f[b]);
+        printf("\r\n");
+    }
+}
 
 int eth_test_ixia_rx_ip_csum_err(struct eqos_dev *eth, struct eqos_desc *tx_desc,
                                  struct eqos_desc *rx_desc,
@@ -99,6 +172,7 @@ int eth_test_ixia_rx_ip_csum_err(struct eqos_dev *eth, struct eqos_desc *tx_desc
                 const uint32_t rdes1 = eth_pkt_last_rx(0)->rdes1;
                 const uint32_t pt = rdes1 & CSUM_RDES1_PT_MASK;
                 ++delivered;
+                // csum_dbg_capture(delivered, len);
                 if ((eth_pkt_last_rx(0)->rdes3 & CSUM_RDES3_RS1V) != 0U) {
                     if ((rdes1 & (CSUM_RDES1_IPV4 | CSUM_RDES1_IPHE)) ==
                         (CSUM_RDES1_IPV4 | CSUM_RDES1_IPHE))
@@ -131,6 +205,7 @@ int eth_test_ixia_rx_ip_csum_err(struct eqos_dev *eth, struct eqos_desc *tx_desc
                (unsigned long)udp_err, (unsigned long)CSUM_FRAMES_PER_STREAM);
         printf("TCP error (IPCE, PT=TCP): %lu (expect %lu)\r\n",
                (unsigned long)tcp_err, (unsigned long)CSUM_FRAMES_PER_STREAM);
+        // csum_dbg_print();
         if (uc != CSUM_FRAMES_PER_STREAM * CSUM_STREAMS) {
             printf("FAIL: unicast good count\r\n");
             ++failures;

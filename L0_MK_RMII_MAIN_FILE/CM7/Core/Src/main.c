@@ -682,7 +682,8 @@ int main(void)
   #if ETH_IXIA_ONCE_TEST_SELECTED
   printf("Ixia case %u ready. Press USER once to run; reset to rerun.\r\n",
          (unsigned int)ACTIVE_TEST);
-  send_requested = 0U;
+  // send_requested = 0U;
+  send_requested = 1U;
   while (send_requested == 0U) { }
   send_requested = 0U;
   #endif

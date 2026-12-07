@@ -13,12 +13,20 @@
  *
  * The Ixia sends 1000 frames of each, in this order, to the DUT MAC (static
  * MAC on the Ixia): good IPv4/UDP; IP total length larger than the bytes in
- * the frame (header checksum still valid); UDP length different from the IP
- * payload length. MACCR.IPC=1, RSF=1, DIS_TCP_EF=1 (packets kept).
- * Expected from the databook (11.2.2, Table 17-26), LD status with RS1V=1:
- *   IP total length > frame bytes  -> RDES1.IPV4=1 and IPHE=1   = 1000
- *   UDP length != IP payload length -> RDES1.IPCE=1 and PT=001  = 1000
+ * the frame (IP header complete, header checksum valid); UDP length different
+ * from the IP payload length. MACCR.IPC=1, RSF=1, DIS_TCP_EF=1 (packets kept).
+ * Each frame is sorted into its stream from its own header (no VLAN, IHL = 5),
+ * then its LD status (RS1V=1) is checked. Expected, databook 11.2.2 / RDES1:
+ *   good                     -> no error (IPHE=0, IPCE=0)                 = 1000
+ *   IP total length > frame  -> IPCE=1, PT=001, IPHE=0                    = 1000
+ *   UDP length != IP payload -> IPCE=1, PT=001                            = 1000
  *   MMCRUPGR (unicast good) = 3000
+ * IPHE covers the IP header only: bad header checksum, version not matching the
+ * EtherType, or fewer header bytes than IHL. A missing IP payload (total length
+ * larger than the frame) is a payload length mismatch, reported as IPCE:
+ * "also programmed if the length of the TCP, UDP or ICMP payload does not match
+ * the expected payload length given in the IP header" (11.2.2). STM32H755 run
+ * confirmed this: the IP total length stream gave IPCE=1000, IPHE=0.
  * The Ixia rate must be low enough that no frame is missed by the DMA.
  * Run: wait up to IPLEN_START_MS for the first frame, then receive for
  * IPLEN_WINDOW_MS, then read the counters. */
@@ -34,7 +42,55 @@
 #define IPLEN_RDES1_IPV4         (1u << 4)    /* IPv4 header present */
 #define IPLEN_RDES1_IPCE         (1u << 7)    /* IP payload error */
 
+/* Stream of a frame, from its header */
+#define IPLEN_STREAM_GOOD        0U
+#define IPLEN_STREAM_IP_LEN      1U       /* IP total length > bytes received */
+#define IPLEN_STREAM_UDP_LEN     2U       /* UDP length != IP payload length */
+/* MAC result of a frame, from its LD status */
+#define IPLEN_RESULTS            4U
+#define IPLEN_RESULT_NONE        0U
+#define IPLEN_RESULT_IPHE        1U
+#define IPLEN_RESULT_IPCE        2U       /* IPCE=1 with PT=UDP */
+#define IPLEN_RESULT_OTHER       3U       /* RS1V=0 or any other combination */
+
 static uint8_t iplen_rx_frame[EQOS_BUF_SIZE];
+static uint32_t iplen_count[IPLEN_STREAMS][IPLEN_RESULTS];   /* frames per stream x result */
+
+/* Stream from the header (no VLAN tag, IPv4 IHL = 5). */
+static uint32_t iplen_stream(const uint8_t *f, uint32_t len)
+{
+    const uint32_t ip_len = ((uint32_t)f[16] << 8) | f[17];
+    const uint32_t udp_len = ((uint32_t)f[38] << 8) | f[39];
+
+    if (ip_len + 14U > len)
+        return IPLEN_STREAM_IP_LEN;
+    return (udp_len + 20U != ip_len) ? IPLEN_STREAM_UDP_LEN : IPLEN_STREAM_GOOD;
+}
+
+/* MAC result from the LD RDES1 / RDES3. */
+static uint32_t iplen_result(uint32_t rdes1, uint32_t rdes3)
+{
+    if ((rdes3 & IPLEN_RDES3_RS1V) == 0U)
+        return IPLEN_RESULT_OTHER;
+    if ((rdes1 & (IPLEN_RDES1_IPV4 | IPLEN_RDES1_IPHE)) == (IPLEN_RDES1_IPV4 | IPLEN_RDES1_IPHE))
+        return IPLEN_RESULT_IPHE;
+    if ((rdes1 & IPLEN_RDES1_IPCE) != 0U && (rdes1 & IPLEN_RDES1_PT_MASK) == IPLEN_RDES1_PT_UDP)
+        return IPLEN_RESULT_IPCE;
+    return ((rdes1 & (IPLEN_RDES1_IPHE | IPLEN_RDES1_IPCE)) == 0U) ? IPLEN_RESULT_NONE
+                                                                    : IPLEN_RESULT_OTHER;
+}
+
+/* Print one stream's row; pass when all IPLEN_FRAMES_PER_STREAM frames have result expect. */
+static bool iplen_check_stream(uint32_t stream, const char *name, uint32_t expect)
+{
+    const uint32_t *c = iplen_count[stream];
+    const bool ok = c[expect] == IPLEN_FRAMES_PER_STREAM &&
+                    c[0] + c[1] + c[2] + c[3] == IPLEN_FRAMES_PER_STREAM;
+
+    printf("  %s  %8lu  %6lu  %6lu  %6lu   %s\r\n", name, (unsigned long)c[0],
+           (unsigned long)c[1], (unsigned long)c[2], (unsigned long)c[3], ok ? "OK" : "FAIL");
+    return ok;
+}
 
 int eth_test_ixia_rx_ip_len_err(struct eqos_dev *eth, struct eqos_desc *tx_desc,
                                 struct eqos_desc *rx_desc,
@@ -42,8 +98,6 @@ int eth_test_ixia_rx_ip_len_err(struct eqos_dev *eth, struct eqos_desc *tx_desc,
 {
     unsigned int failures = 0U;
     uint32_t delivered = 0U;
-    uint32_t ip_len_err = 0U;   /* IPV4=1, IPHE=1 */
-    uint32_t udp_len_err = 0U;  /* IPCE=1, PT=UDP */
 
     printf("\r\n ========== Begin Ixia IxTest8l_IpLenErr (receive) ==========\r\n");
     if (eth == NULL || tx_desc == NULL || rx_desc == NULL || rx_buf == NULL)
@@ -68,6 +122,7 @@ int eth_test_ixia_rx_ip_len_err(struct eqos_dev *eth, struct eqos_desc *tx_desc,
         AX_BASE_WRITE_REG32(EQOS_MAC_BASE, EQOS_MAC_PACKET_FILTER, pfr_saved);
         return -1;
     }
+    memset(iplen_count, 0, sizeof(iplen_count));
 
     /* ---------- 2. Counter start values (MMC: snapshot; DMA missed: read clears) ---------- */
     const uint32_t uc0 = AX_BASE_READ_REG32(EQOS_MAC_BASE, EQOS_MMC_RX_UNICAST_GOOD);
@@ -83,28 +138,22 @@ int eth_test_ixia_rx_ip_len_err(struct eqos_dev *eth, struct eqos_desc *tx_desc,
         printf("FAIL: no frame received\r\n");
         ++failures;
     } else {
-        /* ---------- 4. Receive for IPLEN_WINDOW_MS, count LD status (no printf) ---------- */
+        /* ---------- 4. Receive for IPLEN_WINDOW_MS, count stream x result (no printf) ---------- */
         eth_pkt_set_timeout(ETH_PKT_DEFAULT_TIMEOUT_US, 0U);    /* RX: check once */
         const uint32_t t0 = HAL_GetTick();
         for (;;) {
             if (len >= 0) {
-                const uint32_t rdes1 = eth_pkt_last_rx(0)->rdes1;
-                const uint32_t pt = rdes1 & IPLEN_RDES1_PT_MASK;
+                const struct eth_rx_frame *rxf = eth_pkt_last_rx(0);
                 ++delivered;
-                if ((eth_pkt_last_rx(0)->rdes3 & IPLEN_RDES3_RS1V) != 0U) {
-                    if ((rdes1 & (IPLEN_RDES1_IPV4 | IPLEN_RDES1_IPHE)) ==
-                        (IPLEN_RDES1_IPV4 | IPLEN_RDES1_IPHE))
-                        ++ip_len_err;
-                    else if ((rdes1 & IPLEN_RDES1_IPCE) != 0U && pt == IPLEN_RDES1_PT_UDP)
-                        ++udp_len_err;
-                }
+                ++iplen_count[iplen_stream(iplen_rx_frame, (uint32_t)len)]
+                             [iplen_result(rxf->rdes1, rxf->rdes3)];
             }
             if (HAL_GetTick() - t0 >= IPLEN_WINDOW_MS)
                 break;
             len = eth_ingress_packet(0, iplen_rx_frame, sizeof(iplen_rx_frame));
         }
 
-        /* ---------- 5. Check the MMC counters and the LD status counts ---------- */
+        /* ---------- 5. Check the MMC counters and the stream x result table ---------- */
         const uint32_t uc = AX_BASE_READ_REG32(EQOS_MAC_BASE, EQOS_MMC_RX_UNICAST_GOOD) - uc0;
         const uint32_t crc = AX_BASE_READ_REG32(EQOS_MAC_BASE, EQOS_MMC_RX_CRC_ERROR_PACKETS) - crc0;
         const uint32_t missed = AX_BASE_READ_REG32(EQOS_DMA_BASE,
@@ -115,20 +164,23 @@ int eth_test_ixia_rx_ip_len_err(struct eqos_dev *eth, struct eqos_desc *tx_desc,
         printf("Info: delivered to software %lu, DMA missed %lu%s\r\n",
                (unsigned long)delivered, (unsigned long)(missed & 0x7FFU),
                (missed & (1U << 15)) ? " (overflow)" : "");
-        printf("IP total length (IPHE):   %lu (expect %lu)\r\n",
-               (unsigned long)ip_len_err, (unsigned long)IPLEN_FRAMES_PER_STREAM);
-        printf("UDP length (IPCE, UDP):   %lu (expect %lu)\r\n",
-               (unsigned long)udp_len_err, (unsigned long)IPLEN_FRAMES_PER_STREAM);
         if (uc != IPLEN_FRAMES_PER_STREAM * IPLEN_STREAMS) {
             printf("FAIL: unicast good count\r\n");
             ++failures;
         }
-        if (ip_len_err != IPLEN_FRAMES_PER_STREAM) {
-            printf("FAIL: IP total length error count\r\n");
+        printf("Stream (from header) x MAC result, expect %lu in the expected column:\r\n",
+               (unsigned long)IPLEN_FRAMES_PER_STREAM);
+        printf("  stream           no error    IPHE    IPCE   other\r\n");
+        if (!iplen_check_stream(IPLEN_STREAM_GOOD,    "good          ", IPLEN_RESULT_NONE)) {
+            printf("FAIL: good stream (expect no error)\r\n");
             ++failures;
         }
-        if (udp_len_err != IPLEN_FRAMES_PER_STREAM) {
-            printf("FAIL: UDP length error count\r\n");
+        if (!iplen_check_stream(IPLEN_STREAM_IP_LEN,  "IP len > frame", IPLEN_RESULT_IPCE)) {
+            printf("FAIL: IP total length stream (expect IPCE)\r\n");
+            ++failures;
+        }
+        if (!iplen_check_stream(IPLEN_STREAM_UDP_LEN, "UDP len bad   ", IPLEN_RESULT_IPCE)) {
+            printf("FAIL: UDP length stream (expect IPCE)\r\n");
             ++failures;
         }
     }
