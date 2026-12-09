@@ -20,6 +20,10 @@
 #include "main.h"
 #include <stdio.h>
 #include "eth_functions_utils.h"
+#include "includes/eth_function_stm32_1.h"
+
+/* 1: run do_test_1() (src/L0_MK_RMII_MAIN_FILE_1.c, eqos_egress/ingress_packet), 0: do_test() */
+#define ETH_MAIN_TEST_1  1
 
 /*
  * L0_MK_RMII_MAIN_FILE on the Nucleo-H755ZI-Q (STM32H755, Cortex-M7).
@@ -59,12 +63,20 @@ int main(void)
   printf("\r\n============ L0_MK_RMII_MAIN_FILE ============\r\n");
   printf("Press USER to run the test again\r\n");
 
+#if ETH_MAIN_TEST_1
+  do_test_1();
+#else
   do_test();
+#endif
 
   while (1) {
     if (test_requested != 0U) {
       test_requested = 0U;
+#if ETH_MAIN_TEST_1
+      do_test_1();
+#else
       do_test();
+#endif
     }
   }
 }

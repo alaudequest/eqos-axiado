@@ -124,7 +124,7 @@ static bool qinq_case(char id, bool ctx, uint32_t ivtir, uint32_t vtir, bool tag
     const bool len_ok  = (rx_len == (int)exp_len);
     const bool addr_ok = len_ok && memcmp(qinq_rx_frame, tx, 12U) == 0;
     const bool tag_ok  = len_ok && memcmp(qinq_rx_frame + 12U, qinq_tags_exp, exp_tags) == 0;
-    const bool rest_ok = len_ok && memcmp(qinq_rx_frame + 12U + exp_tags, tx + 12U + skip,
+    bool rest_ok = len_ok && memcmp(qinq_rx_frame + 12U + exp_tags, tx + 12U + skip,
                                           tx_len - 12U - skip) == 0;
     const bool pass = tx_ok && ctx_ok && len_ok && addr_ok && tag_ok && rest_ok;
 
@@ -136,7 +136,7 @@ static bool qinq_case(char id, bool ctx, uint32_t ivtir, uint32_t vtir, bool tag
     printf("\r\n");
     if (!pass)
         printf("failed:%s%s%s%s%s%s\r\n", tx_ok ? "" : " TX", ctx_ok ? "" : " context",
-               len_ok ? "" : " length", addr_ok ? "" : " DA/SA", tag_ok ? "" : " tags",48rest_ok ? "" : " rest-of-frame");
+               len_ok ? "" : " length", addr_ok ? "" : " DA/SA", tag_ok ? "" : " tags",rest_ok ? "" : " rest-of-frame");
     printf("RESULT: %s\r\n", pass ? "PASS" : "FAIL");
     return pass;
 }
