@@ -32,36 +32,6 @@
 #include "../../../../0_test_cases/TIMESTAMP_PTP_OFFLOAD.c"
 #include "../../../../0_test_cases/TIMESTAMP_CORRECTION.c"
 
-/* Tests in this build: one line each (ID of eth_config_test_case.h, name for the banner, entry) */
-static const struct {
-	int id;
-	const char *name;
-	int (*run)(struct eqos_dev *eth, struct eqos_desc *tx_desc, struct eqos_desc *rx_desc,
-	           uint8_t rx_buf[][EQOS_BUF_SIZE]);
-} eth_tests[] = {
-	{TEST_RMII_VLAN_FILTER,         "RMII_VLAN_FILTER",         eth_test_vlan_filter},
-	{TEST_RMII_DROP_NON_TCP_UDP,    "RMII_DROP_NON_TCP_UDP",    eth_test_drop_non_tcp_udp},
-	{TEST_RMII_MAC_RX_CRC_ERROR,    "RMII_MAC_RX_CRC_ERROR",    eth_test_mac_rx_crc_error},
-	{TEST_MAC_CTRL_SARC,            "MAC_CTRL_SARC",            eth_test_mac_ctrl_sarc},
-	{TEST_MAC_CTRL_GPSLCE,          "MAC_CTRL_GPSLCE",          eth_test_mac_ctrl_gpslce},
-	{TEST_MAC_PFR_HASH_UC,          "MAC_PFR_HASH_UC",          eth_test_mac_pfr_hash_uc},
-	{TEST_MAC_WTR_WATCHDOG,         "MAC_WTR_WATCHDOG",         eth_test_mac_wtr_watchdog},
-#if ETH_TXFC_TIMESTAMP
-	{TEST_MAC_TXFC_PAUSE_TIMESTAMP, "MAC_TXFC_PAUSE_TIMESTAMP", eth_test_mac_txfc_pause_timestamp},
-#else
-	{TEST_MAC_TXFC_PAUSE,           "MAC_TXFC_PAUSE",           eth_test_mac_txfc_pause},
-#endif
-	{TEST_MAC_VTR_DVLAN_OUTER,      "MAC_VTR_DVLAN_OUTER",      eth_test_mac_vtr_dvlan_outer},
-	{TEST_MAC_VTR_DVLAN_INNER,      "MAC_VTR_DVLAN_INNER",      eth_test_mac_vtr_dvlan_inner},
-	{TEST_MAC_VTR_DVLAN_STRIP,      "MAC_VTR_DVLAN_STRIP",      eth_test_mac_vtr_dvlan_strip},
-	{TEST_MAC_ISR_MMC_TX,           "MAC_ISR_MMC_TX",           eth_test_mac_isr_mmc_tx},
-	{TEST_MTL_RXQ0_OVERFLOW,        "MTL_RXQ0_OVERFLOW",        eth_test_mtl_rxq0_overflow},
-	{TEST_DMA_CH0_PKT_TXRX,         "DMA_CH0_PKT_TXRX",         eth_test_dma_ch0_pkt_txrx},
-	{TEST_MAC_VIR_QINQ,             "MAC_VIR_QINQ",             eth_test_mac_vir_qinq},
-	{TEST_TIMESTAMP_PTP_OFFLOAD,    "TIMESTAMP_PTP_OFFLOAD",    eth_test_ptp_offload},
-	{TEST_TIMESTAMP_CORRECTION,     "TIMESTAMP_CORRECTION",     eth_test_ts_correction},
-};
-
 /**
  * RMII[mac_idx] MAC loopback test, selected by eth_run_test_ops (TEST_* IDs, list in
  * src/L0_MK_RMII_MAIN_FILE.c):
@@ -70,33 +40,66 @@ static const struct {
  *   mac_init_100m()         DMA, rings, MTL, MAC_Address0, MAC_Configuration (DMA stopped)
  *   init_mac_internal_lb()  MAC_Configuration.LM = 1
  *   mac_start()             DMA ST / SR, then MAC TE / RE
- *   eth_tests[i].run()      eth_test_xxx(&eth, tx_desc, rx_desc, rx_buf) = failure count
+ *   eth_test_xxx()          (&eth, tx_desc, rx_desc, rx_buf) = failure count
  * Return 1: PASS, 0: FAIL
  */
 uint16_t eth_rmii_mac_lb(uint8_t mac_idx)
 {
-	const uint32_t count = sizeof(eth_tests) / sizeof(eth_tests[0]);
-	uint32_t i = 0;
-	int fail = -1;
+	int test_result = -1;
 
-	while (i < count && eth_tests[i].id != eth_run_test_ops)
-		i++;
-	if (i == count) {
-		printf("Test %d is not in this build\r\n", eth_run_test_ops);
-		return 0;
-	}
-
-	printf("======== RMII[%d] - START TEST %d %s ========\r\n", mac_idx, eth_run_test_ops, eth_tests[i].name);
+	printf("======== RMII[%d] - START TEST %d ========\r\n", mac_idx, eth_run_test_ops);
 
 	if (eth_stm32_init(mac_idx) == 1 && eth_reset_mac(&eth) == 1) {
 		mac_init_100m(&eth);
 		init_mac_internal_lb(&eth);
 		mac_start(&eth);
-		fail = eth_tests[i].run(&eth, tx_desc, rx_desc, rx_buf);
+		// Run Eth MAC loopback test
+		if (eth_run_test_ops == TEST_RMII_VLAN_FILTER) {
+			test_result = eth_test_vlan_filter(&eth, tx_desc, rx_desc, rx_buf);
+		} else if (eth_run_test_ops == TEST_RMII_DROP_NON_TCP_UDP) {
+			test_result = eth_test_drop_non_tcp_udp(&eth, tx_desc, rx_desc, rx_buf);
+		} else if (eth_run_test_ops == TEST_RMII_MAC_RX_CRC_ERROR) {
+			test_result = eth_test_mac_rx_crc_error(&eth, tx_desc, rx_desc, rx_buf);
+		} else if (eth_run_test_ops == TEST_MAC_CTRL_SARC) {
+			test_result = eth_test_mac_ctrl_sarc(&eth, tx_desc, rx_desc, rx_buf);
+		} else if (eth_run_test_ops == TEST_MAC_CTRL_GPSLCE) {
+			test_result = eth_test_mac_ctrl_gpslce(&eth, tx_desc, rx_desc, rx_buf);
+		} else if (eth_run_test_ops == TEST_MAC_PFR_HASH_UC) {
+			test_result = eth_test_mac_pfr_hash_uc(&eth, tx_desc, rx_desc, rx_buf);
+		} else if (eth_run_test_ops == TEST_MAC_WTR_WATCHDOG) {
+			test_result = eth_test_mac_wtr_watchdog(&eth, tx_desc, rx_desc, rx_buf);
+#if ETH_TXFC_TIMESTAMP
+		} else if (eth_run_test_ops == TEST_MAC_TXFC_PAUSE_TIMESTAMP) {
+			test_result = eth_test_mac_txfc_pause_timestamp(&eth, tx_desc, rx_desc, rx_buf);
+#else
+		} else if (eth_run_test_ops == TEST_MAC_TXFC_PAUSE) {
+			test_result = eth_test_mac_txfc_pause(&eth, tx_desc, rx_desc, rx_buf);
+#endif
+		} else if (eth_run_test_ops == TEST_MAC_VTR_DVLAN_OUTER) {
+			test_result = eth_test_mac_vtr_dvlan_outer(&eth, tx_desc, rx_desc, rx_buf);
+		} else if (eth_run_test_ops == TEST_MAC_VTR_DVLAN_INNER) {
+			test_result = eth_test_mac_vtr_dvlan_inner(&eth, tx_desc, rx_desc, rx_buf);
+		} else if (eth_run_test_ops == TEST_MAC_VTR_DVLAN_STRIP) {
+			test_result = eth_test_mac_vtr_dvlan_strip(&eth, tx_desc, rx_desc, rx_buf);
+		} else if (eth_run_test_ops == TEST_MAC_ISR_MMC_TX) {
+			test_result = eth_test_mac_isr_mmc_tx(&eth, tx_desc, rx_desc, rx_buf);
+		} else if (eth_run_test_ops == TEST_MTL_RXQ0_OVERFLOW) {
+			test_result = eth_test_mtl_rxq0_overflow(&eth, tx_desc, rx_desc, rx_buf);
+		} else if (eth_run_test_ops == TEST_DMA_CH0_PKT_TXRX) {
+			test_result = eth_test_dma_ch0_pkt_txrx(&eth, tx_desc, rx_desc, rx_buf);
+		} else if (eth_run_test_ops == TEST_MAC_VIR_QINQ) {
+			test_result = eth_test_mac_vir_qinq(&eth, tx_desc, rx_desc, rx_buf);
+		} else if (eth_run_test_ops == TEST_TIMESTAMP_PTP_OFFLOAD) {
+			test_result = eth_test_ptp_offload(&eth, tx_desc, rx_desc, rx_buf);
+		} else if (eth_run_test_ops == TEST_TIMESTAMP_CORRECTION) {
+			test_result = eth_test_ts_correction(&eth, tx_desc, rx_desc, rx_buf);
+		} else {
+			printf("Test %d is not in this build\r\n", eth_run_test_ops);
+		}
 	}
 
-	printf("======== RMII[%d] - END TEST %s (%d failure(s)) ========\r\n", mac_idx, eth_tests[i].name, fail);
-	return (fail == 0) ? 1 : 0;
+	printf("======== RMII[%d] - END TEST %d (%d failure(s)) ========\r\n", mac_idx, eth_run_test_ops, test_result);
+	return (test_result == 0) ? 1 : 0;
 }
 
 /* MAC CSR clock = HCLK (224 MHz): MAC_1US_Tic_Counter and the MDIO CR range */

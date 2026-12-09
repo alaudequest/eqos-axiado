@@ -25,7 +25,7 @@
  * 49: TEST_TIMESTAMP_PTP_OFFLOAD    - MAC_PTO_Control PTP offload (Table 8-11), cases B2, B1, A1, B3
  * 50: TEST_TIMESTAMP_CORRECTION     - System time coarse (TSUPDT) / fine (Addend) correction, 9 cases
  */
-int eth_run_test_ops = 50;
+int eth_run_test_ops = 48;
 
 /* Called by main() after the board init, and again on each USER button press */
 int do_test(void)

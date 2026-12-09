@@ -136,8 +136,7 @@ static bool qinq_case(char id, bool ctx, uint32_t ivtir, uint32_t vtir, bool tag
     printf("\r\n");
     if (!pass)
         printf("failed:%s%s%s%s%s%s\r\n", tx_ok ? "" : " TX", ctx_ok ? "" : " context",
-               len_ok ? "" : " length", addr_ok ? "" : " DA/SA", tag_ok ? "" : " tags",
-               rest_ok ? "" : " rest-of-frame");
+               len_ok ? "" : " length", addr_ok ? "" : " DA/SA", tag_ok ? "" : " tags",48rest_ok ? "" : " rest-of-frame");
     printf("RESULT: %s\r\n", pass ? "PASS" : "FAIL");
     return pass;
 }
